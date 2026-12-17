@@ -20,13 +20,34 @@ USE_HOST_MOFED="${USE_HOST_MOFED:-false}"
 DNF_RELEASEVER=${DNF_RELEASEVER:-""}
 
 OPEN_KERNEL_MODULES_ENABLED=${OPEN_KERNEL_MODULES_ENABLED:-false}
-[[ "${OPEN_KERNEL_MODULES_ENABLED}" == "true" ]] && KERNEL_TYPE=kernel-open || KERNEL_TYPE=kernel
 
 DRIVER_ARCH=${TARGETARCH/amd64/x86_64} && DRIVER_ARCH=${DRIVER_ARCH/arm64/aarch64}
 echo "DRIVER_ARCH is $DRIVER_ARCH"
 
 SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 source $SCRIPT_DIR/common.sh
+
+# Kernel module type resolution (priority order):
+#   1. KERNEL_MODULE_TYPE=proprietary   -> proprietary modules (kernel)
+#   2. KERNEL_MODULE_TYPE=open          -> open modules (kernel-open)
+#   3. OPEN_KERNEL_MODULES_ENABLED=true -> open modules (legacy direct override)
+#   4. KERNEL_MODULE_TYPE=auto/unset    -> auto-detect from the installed GPU:
+#      Blackwell and newer GPUs require the open kernel modules, so those are
+#      selected automatically; all other GPUs keep the proprietary modules,
+#      leaving existing nodes undisturbed (no driver rebuild is triggered).
+KERNEL_MODULE_TYPE=${KERNEL_MODULE_TYPE:-auto}
+if [[ "${KERNEL_MODULE_TYPE}" == "proprietary" ]]; then
+    KERNEL_TYPE=kernel
+elif [[ "${KERNEL_MODULE_TYPE}" == "open" ]]; then
+    KERNEL_TYPE=kernel-open
+elif [[ "${OPEN_KERNEL_MODULES_ENABLED}" == "true" ]]; then
+    KERNEL_TYPE=kernel-open
+elif _nvidia_gpu_requires_open_modules; then
+    KERNEL_TYPE=kernel-open
+else
+    KERNEL_TYPE=kernel
+fi
+echo "nvidia-driver: KERNEL_MODULE_TYPE=${KERNEL_MODULE_TYPE} -> KERNEL_TYPE=${KERNEL_TYPE}"
 
 _update_package_cache() {
     if [ "${PACKAGE_TAG:-}" != "builtin" ]; then
