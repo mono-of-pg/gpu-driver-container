@@ -65,17 +65,6 @@ ENV NVIDIA_VISIBLE_DEVICES=void
 
 # getopt etc.
 
-# NOTE: The EL10 AlmaLinux '10-kitten' repo is intentionally NOT enabled in
-# this EL9-based (SCOS) final stage. Mixing the moving EL10 10-kitten repo
-# with the EL9 base triggers unresolvable dnf conflicts (gcc / libstdc++ /
-# annobin EL9 vs EL10) as soon as upstream refreshes 10-kitten (build 17
-# DockerBuildFailed). Every package installed in this stage (base tools +
-# install.sh depinstall: gcc, make, curl, jq, cpio, ...) is an EL9 package,
-# and kernel-devel / kernel-module RPMs are fetched at runtime by the
-# nvidia-driver script via direct URLs with the GitHub fallback
-# (mono-of-pg/gpu-driver-container fedora/rpm). No EL10 dnf repo is needed.
-#RUN dnf config-manager --add-repo https://kitten.repo.almalinux.org/10-kitten/BaseOS/x86_64/os/ && dnf config-manager --add-repo https://kitten.repo.almalinux.org/10-kitten/AppStream/x86_64/os/ && rpm --import https://kitten.repo.almalinux.org/RPM-GPG-KEY-AlmaLinux-10 && dnf makecache
-
 RUN dnf install -y util-linux 'dnf-command(download)' module-init-tools cpio
 
 ADD install.sh /tmp/
@@ -153,5 +142,13 @@ RUN if [ -n "${CVE_UPDATES}" ]; then \
 
 # Remove cuda repository to avoid GPG errors
 RUN rm -f /etc/yum.repos.d/cuda.repo
+
+# The EL10 AlmaLinux '10-kitten' repo is added at the END of this stage - after
+# every build-time dnf install above - so the moving EL10 repo cannot trigger
+# EL9/EL10 package conflicts during the build (build 17 DockerBuildFailed). It
+# must still be present at runtime: the nvidia-driver script fetches
+# kernel-devel / kernel-module RPMs by direct URL, and their EL10 dependencies
+# (bison, flex, openssl-libs, openssl-devel, ...) resolve from this repo.
+RUN dnf config-manager --add-repo https://kitten.repo.almalinux.org/10-kitten/BaseOS/x86_64/os/ && dnf config-manager --add-repo https://kitten.repo.almalinux.org/10-kitten/AppStream/x86_64/os/ && rpm --import https://kitten.repo.almalinux.org/RPM-GPG-KEY-AlmaLinux-10 && dnf makecache
 
 ENTRYPOINT ["nvidia-driver", "init"]
